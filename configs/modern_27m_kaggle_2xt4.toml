@@ -1,0 +1,39 @@
+[model]
+arch = "modern"
+vocab_size = 8192
+block_size = 512
+n_layer = 15
+n_head = 6
+n_kv_head = 2
+n_embd = 384
+d_ff = 1024
+rope_theta = 10000.0
+dropout = 0.05
+tie_weights = true
+# T4 has 16 GiB VRAM each, so no recompute needed for 27M @ batch=16, ctx=512
+checkpoint_activations = false
+
+[train]
+data_dir = "data/kaggle_mix"
+out_dir = "checkpoints/modern_27m_kaggle"
+device = "cuda"
+gpus = 2
+optimizer = "muon"
+lr_schedule = "wsd"
+batch_size = 16
+grad_accum_steps = 2
+max_steps = 12000
+max_minutes = 600.0
+learning_rate = 6e-4
+min_lr = 6e-5
+warmup_steps = 300
+weight_decay = 0.1
+beta1 = 0.9
+beta2 = 0.95
+grad_clip = 1.0
+eval_interval = 250
+eval_batches = 20
+sample_interval = 500
+sample_prompt = "In computer science, "
+sample_tokens = 200
+seed = 42

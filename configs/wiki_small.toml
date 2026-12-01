@@ -1,0 +1,30 @@
+[model]
+vocab_size = 16384
+block_size = 512
+n_layer = 8
+n_head = 8
+n_embd = 512
+dropout = 0.1
+tie_weights = true
+
+[train]
+data_dir = "data/wiki_code"
+out_dir = "checkpoints/wiki_small"
+device = "cuda"
+batch_size = 8
+grad_accum_steps = 4
+max_steps = 20000
+max_minutes = 60.0
+learning_rate = 4e-4
+min_lr = 4e-5
+warmup_steps = 500
+weight_decay = 0.1
+beta1 = 0.9
+beta2 = 0.95
+grad_clip = 1.0
+eval_interval = 500
+eval_batches = 20
+sample_interval = 1000
+sample_prompt = "In computer science, "
+sample_tokens = 200
+seed = 42

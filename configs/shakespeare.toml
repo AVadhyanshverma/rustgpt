@@ -1,0 +1,30 @@
+[model]
+vocab_size = 4096
+block_size = 256
+n_layer = 6
+n_head = 6
+n_embd = 384
+dropout = 0.1
+tie_weights = true
+
+[train]
+data_dir = "data/shakespeare"
+out_dir = "checkpoints/shakespeare"
+device = "cuda"
+batch_size = 32
+grad_accum_steps = 1
+max_steps = 1550
+max_minutes = 18.0
+learning_rate = 6e-4
+min_lr = 6e-5
+warmup_steps = 100
+weight_decay = 0.1
+beta1 = 0.9
+beta2 = 0.95
+grad_clip = 1.0
+eval_interval = 200
+eval_batches = 20
+sample_interval = 400
+sample_prompt = "ROMEO:\n"
+sample_tokens = 200
+seed = 42

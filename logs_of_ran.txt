@@ -1,0 +1,159 @@
+[adhyansh@WannaCry rust-ai]$ ./target/release/rust-gpt generate --checkpoint checkpoints/shakes
+peare/best.ckpt --interactive
+Loaded checkpoint (step 600, best_val_loss 4.8550) on NVIDIA GeForce GTX 1650
+
+Prompt> Hello!
+Hello! O, what you shall we must?
+
+Second Messenger:
+How now? 'tis't?
+
+Second Soonsider:
+We say so? what noise is the matter?
+
+Third Con:
+How! why, that?
+
+Third Huntsman:
+Ay, 'twas thy lord; the stexeterniven
+The sun's son was a powers
+Hath been here so. Be'er you then we,
+As one is the queen.
+
+First Officer:
+No, what, he did.
+Now, but his good work with his mother?
+
+Second His thought there, what says he.
+
+Third Conspirator:
+The people did make him,
+And the Capitol o' the city?
+
+First Conspirator:
+The news; where he would see them,
+As his noble Marcius is.
+
+First Senator:
+He had been so, and his ped;
+Ourselves to do his general.
+
+CORIOLANUS:
+To him.
+
+Third Citizen:
+We were he; one that had not himself,
+That's in the people, is held'd, and cannot have made for him.
+
+MENENIUS:
+We must know that: to the people's good
+That he had been
+
+Prompt> What a fucking day.
+What a fucking day. What, what shall we have
+In noble father?
+
+SICINIUS:
+You had not say it?
+
+SICINIUS:
+Nay, as we should think there,
+That 'twere to the people.
+
+BRUTUS:
+I do not, sir,
+As you are so.
+
+COMINIUS:
+'Tis like to know that you: but that he hath been
+In that ourself. I have been consuls:
+You say well so
+The people shall go show you, that you
+We do, for that we have made for the people's,
+And so noble voices are the voices?
+
+BRUTUS:
+The tribunes.
+
+BRUTUS:
+However you,
+That, I am not speak.
+
+MENENIUS:
+He would not.
+
+SICINIUS:
+He did; but one to speak;
+I doubt, for them, by one; and cannot never yet
+A man to be consul.
+
+SICINIUS:
+But he had rather, he did so do't:
+To the people.
+
+MENENIUS:
+Amen!
+Coriolanus, no more but the voices: go be consul.
+
+Citizens:
+You are you.
+
+SICINIUS:
+AEdile:
+How is the matter?
+
+BRUTUS:
+He's off with such fantler, but his power,
+When he did
+
+Prompt> Artifact
+Artifactors?
+
+GLOUCESTER:
+Why, is this? O, what say you that?
+
+PRINCE EDWARD:
+The mayor hath not all, by my brother,
+That there were the king was not so.
+I would the king, for him, my lord?
+
+PRINCE EDWARD:
+Then be, if I were too noble,
+You have spoke to be no more.
+
+KING EDWARD:
+You may not the people of him as it.
+
+QUEEN ELIZABETH:
+My lord: I will take away.
+
+YORK:
+Why, Warwick! why not so? what noise?
+For God in all our heart?
+
+HASTINGS:
+I know you well; for his grace!
+
+PRINCE EDWARD:
+I would you have a happy days,
+To have some one my brother's daughter,
+If it is yours, should be, were he hath been.
+If, by the day, I'll not have heard the day.
+
+GLOUCESTER:
+And so, what a day will?
+
+KING EDWARD:
+What say the matter: I'll tell you to have.
+
+HASTINGS:
+That's your lordship? I am I know your grace,
+His gracious lord, and her husband.
+
+HASTINGS:
+I'll tell you well, you shall know him.
+
+BUCKINGHAM:
+Why, Warwick!
+
+Prompt> 
