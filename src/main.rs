@@ -5,11 +5,16 @@ use clap::{Parser, Subcommand};
 
 use rust_gpt::backend::{Backend, DeviceKind};
 use rust_gpt::data::{prepare_corpus, prepare_shakespeare, ShardDataset};
+use rust_gpt::error::{Error, Result};
 use rust_gpt::eval::{eval_bpb, eval_multiple_choice};
 use rust_gpt::generate::{generate_text, SamplingParams};
 use rust_gpt::model::{AppConfig, Model};
 use rust_gpt::tokenizer::BpeTokenizer;
 use rust_gpt::train::{self, run_sft, SftConfig};
+use rust_gpt::weights::{
+    apply_weight_edits, diff_models, inspect_model, merge_checkpoints, probe_modern_prompt,
+    MergeMethod, WeightEditSpec,
+};
 
 #[derive(Parser)]
 #[command(name = "rust-gpt", about = "From-scratch GPT-2 in Rust + CUDA")]
@@ -66,6 +71,9 @@ enum Command {
         device: String,
         #[arg(long)]
         interactive: bool,
+        /// Wrap prompts in `<|user|>\n...\n<|assistant|>\n` chat template
+        #[arg(long)]
+        chat: bool,
     },
     /// Supervised Fine-Tuning (loss-masked on prompt) from a base checkpoint
     Sft {
@@ -108,6 +116,79 @@ enum Command {
         eval_batches: usize,
         #[arg(long, default_value = "cuda")]
         device: String,
+    },
+    /// Inspect, diff, merge, probe, or surgically edit checkpoint weights
+    Weights {
+        #[command(subcommand)]
+        sub: WeightsCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum WeightsCmd {
+    /// Print tensor shapes, L2 norms, RMS, min/max, and sparsity
+    Inspect {
+        #[arg(long)]
+        checkpoint: PathBuf,
+        #[arg(long)]
+        filter: Option<String>,
+    },
+    /// Compare parameter deltas between two checkpoints (e.g., base vs SFT)
+    Diff {
+        #[arg(long)]
+        a: PathBuf,
+        #[arg(long)]
+        b: PathBuf,
+        #[arg(long, default_value_t = 20)]
+        top: usize,
+    },
+    /// Merge two checkpoints via Linear or SLERP interpolation
+    Merge {
+        #[arg(long)]
+        a: PathBuf,
+        #[arg(long)]
+        b: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value_t = 0.5)]
+        alpha: f32,
+        #[arg(long, default_value = "slerp")]
+        method: String,
+    },
+    /// Mechanistic probe: show per-layer residual/attn/MLP RMS and top active SwiGLU neurons
+    Probe {
+        #[arg(long)]
+        checkpoint: PathBuf,
+        #[arg(long)]
+        tokenizer: PathBuf,
+        #[arg(long)]
+        prompt: String,
+        #[arg(long, default_value_t = 5)]
+        top_k: usize,
+        #[arg(long, default_value = "cuda")]
+        device: String,
+    },
+    /// Direct surgery on layers, attention heads, SwiGLU neurons, pruning, or quantization
+    Edit {
+        #[arg(long)]
+        checkpoint: PathBuf,
+        #[arg(long)]
+        out: PathBuf,
+        /// Scale matching tensors: `<substring>=<factor>` (repeatable)
+        #[arg(long = "scale")]
+        scales: Vec<String>,
+        /// Scale/ablate query attention head: `<layer>:<head>:<factor>` (repeatable)
+        #[arg(long = "head")]
+        heads: Vec<String>,
+        /// Scale/ablate SwiGLU neuron: `<layer>:<neuron>:<factor>` (repeatable)
+        #[arg(long = "neuron")]
+        neurons: Vec<String>,
+        /// Zero weights with |w| < threshold
+        #[arg(long)]
+        prune_below: Option<f32>,
+        /// Simulate symmetric per-row integer quantization (e.g. 8 or 4 bits)
+        #[arg(long)]
+        quantize_bits: Option<u8>,
     },
 }
 
@@ -260,6 +341,7 @@ fn run() -> rust_gpt::error::Result<()> {
             seed,
             device,
             interactive,
+            chat,
         } => {
             let kind = match device.to_lowercase().as_str() {
                 "cuda" | "gpu" => DeviceKind::Cuda,
@@ -299,18 +381,28 @@ fn run() -> rust_gpt::error::Result<()> {
                     if trimmed == "/quit" || trimmed == "/exit" {
                         break;
                     }
-                    print!("{trimmed}");
-                    stdout.flush()?;
-                    generate_text(&model, &tok, trimmed, &params, |chunk| {
+                    let formatted = if chat {
+                        format!("<|user|>\n{trimmed}\n<|assistant|>\n")
+                    } else {
+                        print!("{trimmed}");
+                        stdout.flush()?;
+                        trimmed.to_string()
+                    };
+                    generate_text(&model, &tok, &formatted, &params, |chunk| {
                         print!("{chunk}");
                         let _ = io::stdout().flush();
                     })?;
                     println!();
                 }
             } else {
-                print!("{prompt}");
-                io::stdout().flush()?;
-                generate_text(&model, &tok, &prompt, &params, |chunk| {
+                let formatted = if chat {
+                    format!("<|user|>\n{prompt}\n<|assistant|>\n")
+                } else {
+                    print!("{prompt}");
+                    io::stdout().flush()?;
+                    prompt.clone()
+                };
+                generate_text(&model, &tok, &formatted, &params, |chunk| {
                     print!("{chunk}");
                     let _ = io::stdout().flush();
                 })?;
@@ -393,6 +485,172 @@ fn run() -> rust_gpt::error::Result<()> {
                     r.accuracy * 100.0
                 );
             }
+        }
+        Command::Weights { sub } => run_weights_cmd(sub)?,
+    }
+    Ok(())
+}
+
+fn parse_scale_arg(s: &str) -> Result<(String, f32)> {
+    let (pat, val) = s
+        .split_once('=')
+        .ok_or_else(|| Error::Config(format!("expected <pattern>=<factor>, got '{s}'")))?;
+    let f: f32 = val
+        .parse()
+        .map_err(|_| Error::Config(format!("invalid factor in '{s}'")))?;
+    Ok((pat.to_string(), f))
+}
+
+fn parse_triple_arg(s: &str) -> Result<(usize, usize, f32)> {
+    let parts: Vec<&str> = s.split(':').collect();
+    if parts.len() != 3 {
+        return Err(Error::Config(format!(
+            "expected <layer>:<index>:<factor>, got '{s}'"
+        )));
+    }
+    let layer = parts[0]
+        .parse()
+        .map_err(|_| Error::Config(format!("invalid layer in '{s}'")))?;
+    let idx = parts[1]
+        .parse()
+        .map_err(|_| Error::Config(format!("invalid index in '{s}'")))?;
+    let factor = parts[2]
+        .parse()
+        .map_err(|_| Error::Config(format!("invalid factor in '{s}'")))?;
+    Ok((layer, idx, factor))
+}
+
+fn run_weights_cmd(sub: WeightsCmd) -> Result<()> {
+    match sub {
+        WeightsCmd::Inspect { checkpoint, filter } => {
+            let be = Backend::cpu();
+            let (model, meta) = Model::load_checkpoint(&be, &checkpoint)?;
+            println!(
+                "Checkpoint step {} ({:?}, {:.2}M params, best_val_loss {:.4})",
+                meta.step,
+                model.config().arch,
+                model.num_parameters() as f64 / 1e6,
+                meta.best_val_loss
+            );
+            for st in inspect_model(&model, filter.as_deref())? {
+                println!(
+                    "  {:<34} {:<14?} | L2 {:>7.2} | rms {:.5} | [{:+.4}, {:+.4}] | zero {:.2}%",
+                    st.name, st.shape, st.l2_norm, st.rms, st.min, st.max, st.zero_pct
+                );
+            }
+        }
+        WeightsCmd::Diff { a, b, top } => {
+            let be = Backend::cpu();
+            let (ma, _) = Model::load_checkpoint(&be, &a)?;
+            let (mb, _) = Model::load_checkpoint(&be, &b)?;
+            let mut diffs = diff_models(&ma, &mb)?;
+            diffs.sort_unstable_by(|x, y| y.rel_pct.total_cmp(&x.rel_pct));
+            println!("Top {top} changed tensors (B - A):");
+            for d in diffs.into_iter().take(top) {
+                println!(
+                    "  {:<34} {:<14?} | rel {:>6.2}% | dL2 {:>7.3} | max|d| {:.5}",
+                    d.name, d.shape, d.rel_pct, d.delta_l2, d.max_abs_diff
+                );
+            }
+        }
+        WeightsCmd::Merge {
+            a,
+            b,
+            out,
+            alpha,
+            method,
+        } => {
+            let be = Backend::cpu();
+            let m = if method.eq_ignore_ascii_case("linear") {
+                MergeMethod::Linear
+            } else {
+                MergeMethod::Slerp
+            };
+            merge_checkpoints(&be, &a, &b, &out, alpha, m)?;
+            println!(
+                "Merged ({method}, alpha={alpha}) {} + {} -> {}",
+                a.display(),
+                b.display(),
+                out.display()
+            );
+        }
+        WeightsCmd::Probe {
+            checkpoint,
+            tokenizer,
+            prompt,
+            top_k,
+            device,
+        } => {
+            let kind = match device.to_lowercase().as_str() {
+                "cuda" | "gpu" => DeviceKind::Cuda,
+                _ => DeviceKind::Cpu,
+            };
+            let be = Backend::new(kind)?;
+            let (model, _) = Model::load_checkpoint(&be, &checkpoint)?;
+            let tok = BpeTokenizer::load(&tokenizer)?;
+            let Model::Modern(m) = &model else {
+                return Err(Error::Config(
+                    "weights probe currently supports Modern architecture checkpoints".into(),
+                ));
+            };
+            let (ids, probes) = probe_modern_prompt(m, &tok, &prompt, top_k)?;
+            println!(
+                "Probed {} token(s) on {} (last token id={}):",
+                ids.len(),
+                be.device_name(),
+                ids.last().copied().unwrap_or(0)
+            );
+            for p in probes {
+                let neurons: Vec<String> = p
+                    .top_neurons
+                    .iter()
+                    .map(|(n, v)| format!("{}:{n}({v:+.2})", p.layer))
+                    .collect();
+                println!(
+                    "  L{:>2} | resid_rms {:.3} | attn_rms {:.3} | mlp_rms {:.3} | top SwiGLU: {}",
+                    p.layer,
+                    p.resid_rms,
+                    p.attn_rms,
+                    p.mlp_rms,
+                    neurons.join(", ")
+                );
+            }
+        }
+        WeightsCmd::Edit {
+            checkpoint,
+            out,
+            scales,
+            heads,
+            neurons,
+            prune_below,
+            quantize_bits,
+        } => {
+            let be = Backend::cpu();
+            let (model, meta) = Model::load_checkpoint(&be, &checkpoint)?;
+            let mut spec = WeightEditSpec {
+                prune_below,
+                quantize_bits,
+                ..Default::default()
+            };
+            for s in scales {
+                spec.scales.push(parse_scale_arg(&s)?);
+            }
+            for h in heads {
+                spec.head_scales.push(parse_triple_arg(&h)?);
+            }
+            for n in neurons {
+                spec.neuron_scales.push(parse_triple_arg(&n)?);
+            }
+            let rep = apply_weight_edits(&model, &spec)?;
+            model.save_checkpoint(&out, meta.step, meta.best_val_loss)?;
+            let sparsity = 100.0 * (rep.zero_params as f64) / (rep.total_params.max(1) as f64);
+            println!(
+                "Edited {} tensor(s) -> {} | sparsity: {}/{} ({sparsity:.2}%)",
+                rep.edited_tensors,
+                out.display(),
+                rep.zero_params,
+                rep.total_params
+            );
         }
     }
     Ok(())

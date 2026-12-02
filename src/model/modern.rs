@@ -457,6 +457,29 @@ impl ModernGpt {
         params
     }
 
+    pub fn named_parameters(&self) -> Vec<(String, Tensor)> {
+        let mut out = Vec::with_capacity(1 + self.blocks.len() * 11 + 2);
+        out.push(("wte.weight".into(), self.wte.clone()));
+        for (i, b) in self.blocks.iter().enumerate() {
+            out.push((format!("blocks.{i}.ln_1.weight"), b.ln_1.weight.clone()));
+            out.push((format!("blocks.{i}.attn.w_q.weight"), b.attn.w_q.clone()));
+            out.push((format!("blocks.{i}.attn.w_k.weight"), b.attn.w_k.clone()));
+            out.push((format!("blocks.{i}.attn.w_v.weight"), b.attn.w_v.clone()));
+            out.push((format!("blocks.{i}.attn.w_o.weight"), b.attn.w_o.clone()));
+            out.push((format!("blocks.{i}.attn.q_norm.weight"), b.attn.q_norm.clone()));
+            out.push((format!("blocks.{i}.attn.k_norm.weight"), b.attn.k_norm.clone()));
+            out.push((format!("blocks.{i}.ln_2.weight"), b.ln_2.weight.clone()));
+            out.push((format!("blocks.{i}.mlp.w_gate.weight"), b.mlp.w_gate.clone()));
+            out.push((format!("blocks.{i}.mlp.w_up.weight"), b.mlp.w_up.clone()));
+            out.push((format!("blocks.{i}.mlp.w_down.weight"), b.mlp.w_down.clone()));
+        }
+        out.push(("ln_f.weight".into(), self.ln_f.weight.clone()));
+        if let Some(lm) = &self.lm_head_w {
+            out.push(("lm_head.weight".into(), lm.clone()));
+        }
+        out
+    }
+
     pub fn num_parameters(&self) -> usize {
         self.parameters().iter().map(|p| p.numel()).sum()
     }

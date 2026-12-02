@@ -250,6 +250,32 @@ impl Gpt {
         params
     }
 
+    pub fn named_parameters(&self) -> Vec<(String, Tensor)> {
+        let mut out = Vec::with_capacity(2 + self.blocks.len() * 12 + 3);
+        out.push(("wte.weight".into(), self.wte.clone()));
+        out.push(("wpe.weight".into(), self.wpe.clone()));
+        for (i, b) in self.blocks.iter().enumerate() {
+            out.push((format!("blocks.{i}.ln_1.weight"), b.ln_1.weight.clone()));
+            out.push((format!("blocks.{i}.ln_1.bias"), b.ln_1.bias.clone()));
+            out.push((format!("blocks.{i}.attn.c_attn.weight"), b.attn.c_attn_w.clone()));
+            out.push((format!("blocks.{i}.attn.c_attn.bias"), b.attn.c_attn_b.clone()));
+            out.push((format!("blocks.{i}.attn.c_proj.weight"), b.attn.c_proj_w.clone()));
+            out.push((format!("blocks.{i}.attn.c_proj.bias"), b.attn.c_proj_b.clone()));
+            out.push((format!("blocks.{i}.ln_2.weight"), b.ln_2.weight.clone()));
+            out.push((format!("blocks.{i}.ln_2.bias"), b.ln_2.bias.clone()));
+            out.push((format!("blocks.{i}.mlp.c_fc.weight"), b.mlp.c_fc_w.clone()));
+            out.push((format!("blocks.{i}.mlp.c_fc.bias"), b.mlp.c_fc_b.clone()));
+            out.push((format!("blocks.{i}.mlp.c_proj.weight"), b.mlp.c_proj_w.clone()));
+            out.push((format!("blocks.{i}.mlp.c_proj.bias"), b.mlp.c_proj_b.clone()));
+        }
+        out.push(("ln_f.weight".into(), self.ln_f.weight.clone()));
+        out.push(("ln_f.bias".into(), self.ln_f.bias.clone()));
+        if let Some(lm) = &self.lm_head_w {
+            out.push(("lm_head.weight".into(), lm.clone()));
+        }
+        out
+    }
+
     pub fn num_parameters(&self) -> usize {
         self.parameters().iter().map(|p| p.numel()).sum()
     }

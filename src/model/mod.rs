@@ -53,6 +53,13 @@ impl Model {
         }
     }
 
+    pub fn named_parameters(&self) -> Vec<(String, Tensor)> {
+        match self {
+            Model::Gpt2(m) => m.named_parameters(),
+            Model::Modern(m) => m.named_parameters(),
+        }
+    }
+
     pub fn num_parameters(&self) -> usize {
         match self {
             Model::Gpt2(m) => m.num_parameters(),

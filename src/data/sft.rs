@@ -95,22 +95,32 @@ impl SftDataset {
         Ok(Self { examples, pad_id })
     }
 
-    /// Samples `[batch_size, block_size]` inputs and targets with `IGNORE_INDEX` on prompt & pad positions.
-    /// Returns `(inputs, targets, active_target_count)`.
+    /// Samples `[batch_size, seq_len]` inputs and targets with `IGNORE_INDEX` on prompt & pad positions.
+    /// Pads dynamically to the batch's longest example (aligned up to 16, capped at `block_size`)
+    /// so short chat/math SFT runs 8x+ faster without wasting compute on 512-token padding.
+    /// Returns `(inputs, targets, seq_len, active_target_count)`.
     pub fn sample_batch<R: Rng>(
         &self,
         batch_size: usize,
         block_size: usize,
         rng: &mut R,
-    ) -> (Vec<u32>, Vec<u32>, usize) {
-        let mut x = vec![self.pad_id; batch_size * block_size];
-        let mut y = vec![IGNORE_INDEX; batch_size * block_size];
-        let mut active = 0usize;
-
-        for b in 0..batch_size {
+    ) -> (Vec<u32>, Vec<u32>, usize, usize) {
+        let mut chosen = Vec::with_capacity(batch_size);
+        let mut max_valid = 1usize;
+        for _ in 0..batch_size {
             let ex = &self.examples[rng.random_range(0..self.examples.len())];
             let valid_len = (ex.tokens.len() - 1).min(block_size);
-            let base = b * block_size;
+            max_valid = max_valid.max(valid_len);
+            chosen.push((ex, valid_len));
+        }
+        let seq_len = max_valid.div_ceil(16).saturating_mul(16).min(block_size).max(16.min(block_size));
+
+        let mut x = vec![self.pad_id; batch_size * seq_len];
+        let mut y = vec![IGNORE_INDEX; batch_size * seq_len];
+        let mut active = 0usize;
+
+        for (b, (ex, valid_len)) in chosen.into_iter().enumerate() {
+            let base = b * seq_len;
             for t in 0..valid_len {
                 x[base + t] = ex.tokens[t];
                 let tgt_pos = t + 1;
@@ -120,7 +130,7 @@ impl SftDataset {
                 }
             }
         }
-        (x, y, active)
+        (x, y, seq_len, active)
     }
 }
 
@@ -142,12 +152,13 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
 
         let mut rng = ChaCha8Rng::seed_from_u64(1);
-        let (x, y, active) = ds.sample_batch(2, 32, &mut rng);
-        assert_eq!(x.len(), 64);
-        assert_eq!(y.len(), 64);
-        assert!(active > 0 && active < 64);
+        let (x, y, seq_len, active) = ds.sample_batch(2, 32, &mut rng);
+        assert!(seq_len <= 32 && seq_len >= 16);
+        assert_eq!(x.len(), 2 * seq_len);
+        assert_eq!(y.len(), 2 * seq_len);
+        assert!(active > 0 && active < 2 * seq_len);
         // First position (predicting token 1 inside prompt) MUST be masked
         assert_eq!(y[0], IGNORE_INDEX);
-        assert_eq!(y[32], IGNORE_INDEX);
+        assert_eq!(y[seq_len], IGNORE_INDEX);
     }
 }

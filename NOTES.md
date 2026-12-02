@@ -31,6 +31,11 @@
   - Added `Backend::new_on_device`, `Backend::cuda_device_count`, `--gpus` synchronous data-parallel gradient averaging in [src/train/trainer.rs](file:///home/adhyansh/Projects/rust-ai/src/train/trainer.rs), and `--resume` checkpoint continuation.
   - Added [configs/modern_27m_kaggle_2xt4.toml](file:///home/adhyansh/Projects/rust-ai/configs/modern_27m_kaggle_2xt4.toml), [scripts/prepare_hf_mix.py](file:///home/adhyansh/Projects/rust-ai/scripts/prepare_hf_mix.py) (streams & mixes all 8 datasets in `data_i_think.txt` + SFT pairs), and [notebooks/train_modern_27m_kaggle_2xt4.ipynb](file:///home/adhyansh/Projects/rust-ai/notebooks/train_modern_27m_kaggle_2xt4.ipynb).
 
+- [x] **Weight Surgery & Mechanistic Probe (`src/weights/mod.rs`)**:
+  - `cargo test --all-targets`: **27/27 unit tests + 1/1 E2E test passed** (`test_merge_diff_and_slerp`, `test_head_neuron_prune_and_quantize_surgery`).
+  - Live `weights diff` (`best.ckpt` vs `sft_final.ckpt`): SFT shifted early attention `blocks.0.attn.w_v` (`56.64%`), `blocks.1.attn.w_v` (`46.99%`), `wte.weight` (`38.58%`), and late MLP gates `blocks.12..14.mlp.w_gate` (`~31.5%`).
+  - Live `weights probe` + neuron surgery: top SwiGLU neurons (`14:222`, `8:369`, `7:944`) causally shifted generation when ablated vs. amplified (`4x`), and `INT8` per-row quantization preserved coherent prose.
+
 ## Quick Commands
 ```bash
 # 1. Verify GPU + cuBLAS + PTX kernels

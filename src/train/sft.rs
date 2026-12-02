@@ -94,16 +94,19 @@ pub fn run_sft(cfg: &SftConfig<'_>) -> Result<()> {
         let t0 = Instant::now();
         model.zero_grad()?;
         let mut step_loss = 0.0f32;
+        let mut step_tokens = 0usize;
         let loss_scale = 1.0f32 / (cfg.grad_accum_steps as f32);
 
         for micro in 0..cfg.grad_accum_steps {
-            let (x_host, y_host, active) = sft_ds.sample_batch(cfg.batch_size, block_size, &mut rng);
+            let (x_host, y_host, seq_len, active) =
+                sft_ds.sample_batch(cfg.batch_size, block_size, &mut rng);
+            step_tokens += cfg.batch_size * seq_len;
             let x_dev = Arc::new(backend.from_u32(&x_host)?);
             let y_dev = backend.from_u32(&y_host)?;
 
             let mut tape = Tape::new();
             let seed = cfg.seed.wrapping_add((step as u64) * 512 + micro as u64);
-            let logits = model.forward(Some(&mut tape), &x_dev, cfg.batch_size, block_size, seed)?;
+            let logits = model.forward(Some(&mut tape), &x_dev, cfg.batch_size, seq_len, seed)?;
             let (loss, dl) = ops::cross_entropy_masked_loss(&logits, &y_dev, active, true, loss_scale)?;
             step_loss += loss * loss_scale;
             if let Some(d_logits) = dl {
@@ -125,7 +128,7 @@ pub fn run_sft(cfg: &SftConfig<'_>) -> Result<()> {
         last_loss = step_loss;
 
         let dt = t0.elapsed().as_secs_f64().max(1e-6);
-        let tok_s = (cfg.batch_size * block_size * cfg.grad_accum_steps) as f64 / dt;
+        let tok_s = (step_tokens as f64) / dt;
         pb.set_position((step + 1) as u64);
         pb.set_message(format!(
             "sft_loss {step_loss:.4} | lr {lr:.2e} | gn {gnorm:.2} | {tok_s:.0} tok/s"
